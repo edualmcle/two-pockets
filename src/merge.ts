@@ -1,4 +1,4 @@
-import type { Data } from './types'
+import type { Data, Holding } from './types'
 
 /** JSON with sorted keys and no undefined values, so equal content always compares equal. */
 export const canonical = (v: unknown): string => {
@@ -31,12 +31,12 @@ export const stamp = (prev: Data | null, next: Data, now = new Date().toISOStrin
 }
 
 /** Three-way merge of one list. `base` is what both sides last agreed on. An edit beats a deletion. */
-const mergeList = (base: Item[], local: Item[], remote: Item[]): Item[] => {
+const mergeList = (base: Item[], local: Item[], remote: Item[], both?: (b: Item | undefined, l: Item, r: Item) => Item): Item[] => {
   const b = new Map(base.map((x) => [x.id, x])), l = new Map(local.map((x) => [x.id, x])), r = new Map(remote.map((x) => [x.id, x]))
   const out: Item[] = []
   for (const id of new Set([...r.keys(), ...l.keys()])) {
     const B = b.get(id), L = l.get(id), R = r.get(id)
-    if (L && R) out.push(same(L, R) || same(L, B) ? R : same(R, B) ? L : (L.u ?? '') > (R.u ?? '') ? L : R)
+    if (L && R) out.push(same(L, R) || same(L, B) ? R : same(R, B) ? L : both ? both(B, L, R) : (L.u ?? '') > (R.u ?? '') ? L : R)
     else {
       const only = (L ?? R)!
       if (!B || !same(only, B)) out.push(only)
@@ -55,10 +55,19 @@ const mergeFields = <T extends object>(base: T | undefined, local: T, remote: T,
   return out as T
 }
 
+/** Prices arrive by themselves on one device while details are edited on another, so investments merge field by field. */
+const mergeHolding = (b: Item | undefined, l: Item, r: Item): Item => {
+  const L = l as Holding, R = r as Holding, newer = (L.u ?? '') > (R.u ?? '')
+  const out = mergeFields(b as Holding | undefined, L, R, newer)
+  // Prices of two different investments must not be combined.
+  if (L.prices && R.prices && L.isin === R.isin && L.link === R.link) out.prices = newer ? { ...R.prices, ...L.prices } : { ...L.prices, ...R.prices }
+  return out
+}
+
 export const merge = (base: Data | null, local: Data, remote: Data): Data => {
   const out = { ...remote } as Data
   for (const key of LISTS)
-    (out as unknown as Record<string, Item[]>)[key] = mergeList(base?.[key] ?? [], local[key], remote[key])
+    (out as unknown as Record<string, Item[]>)[key] = mergeList(base?.[key] ?? [], local[key], remote[key], key === 'holdings' ? mergeHolding : undefined)
   const newer = (k: 'settings' | 'plan') => (local.touched?.[k] ?? '') > (remote.touched?.[k] ?? '')
   out.settings = mergeFields(base?.settings, local.settings, remote.settings, newer('settings'))
   out.plan = mergeFields(base?.plan, local.plan, remote.plan, newer('plan'))

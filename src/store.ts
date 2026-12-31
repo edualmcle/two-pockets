@@ -53,6 +53,15 @@ const local = async (path: string, body?: unknown) => {
   return { status: res.status, body: await res.json() }
 }
 
+/** Downloads a public page through the local server, because browsers do not let one site read another. */
+export const fetchPage = async (url: string): Promise<{ bytes: Uint8Array<ArrayBuffer>; type: string; url: string }> => {
+  if (mode !== 'mac') throw new Error('Links can only be read by the Mac version.')
+  const r = await local('read', { url }).catch(() => { throw new Error('Two Pockets is not running on this Mac. Open it again.') })
+  if (r.status === 404) throw new Error('Quit Two Pockets in the Dock and open it again to finish the update.')
+  if (r.status !== 200) throw new Error(r.body.error)
+  return { bytes: Uint8Array.from(atob(r.body.content), (c) => c.charCodeAt(0)), type: r.body.type, url: r.body.url }
+}
+
 let rev = 0
 let saved: Data | null = null
 let dirty = false
@@ -215,5 +224,6 @@ const subscribe = (l: () => void) => { listeners.add(l); return () => listeners.
 export const useData = () => useSyncExternalStore(subscribe, () => state)
 export const useSaveFailed = () => useSyncExternalStore(subscribe, () => saveFailed)
 export const useSync = () => useSyncExternalStore(subscribe, () => status)
+export const getData = () => state
 export const onMac = () => mode === 'mac'
 export const getBootError = () => bootError

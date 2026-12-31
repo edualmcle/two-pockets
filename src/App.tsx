@@ -5,6 +5,7 @@ import { ConnectForm, SyncLine } from './Sync'
 import { emptyData } from './defaults'
 import { sampleData } from './sample'
 import { Icon } from './ui'
+import { checkAllLinks } from './source'
 import { EntryDialog, type EntrySeed } from './EntryDialog'
 import { Home } from './screens/Home'
 import { Activity } from './screens/Activity'
@@ -42,6 +43,14 @@ export const App = () => {
     const f = () => { setTab(readHash()); scrollTo(0, 0) }
     addEventListener('hashchange', f)
     return () => removeEventListener('hashchange', f)
+  }, [])
+
+  // Runs after every change too, so a link that arrives from another device is read soon.
+  useEffect(checkAllLinks, [data?.holdings])
+  useEffect(() => {
+    const t = setInterval(checkAllLinks, 10 * 60e3)
+    document.addEventListener('visibilitychange', checkAllLinks)
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', checkAllLinks) }
   }, [])
 
   if (!data) return <Welcome />

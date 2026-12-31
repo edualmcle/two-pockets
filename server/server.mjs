@@ -1,6 +1,10 @@
 // Two Pockets on your own computer: serves the built app and keeps the data in a file.
 // Listens on this computer only. No dependencies.
 import { createServer } from 'node:http'
+import { lookup } from 'node:dns'
+import { get } from 'node:https'
+import { BlockList, isIP } from 'node:net'
+import { createBrotliDecompress, createGunzip } from 'node:zlib'
 import { execFile } from 'node:child_process'
 import { copyFile, mkdir, open, readFile, readdir, rename, unlink } from 'node:fs/promises'
 import { dirname, extname, join, normalize, sep } from 'node:path'
@@ -57,6 +61,47 @@ const gh = (method, path, body) => new Promise((resolve) => {
   child.stdin.end(body ? JSON.stringify(body) : undefined)
 })
 
+/** Addresses inside this computer or the home network, which a web link has no business opening. */
+const inside = new BlockList()
+for (const [net, bits] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3]]) inside.addSubnet(net, bits, 'ipv4')
+const isPublic = (a) => (a.family === 4 ? !inside.check(a.address, 'ipv4') : /^[23]/.test(a.address) && !/^(2002|2001:0?:|64:)/i.test(a.address))
+const publicLookup = (host, options, done) => lookup(host, { ...options, all: true }, (err, list) => {
+  if (err) return done(err)
+  const ok = list.filter(isPublic)
+  if (!ok.length) return done(new Error('Not a public address'))
+  return options.all ? done(null, ok) : done(null, ok[0].address, ok[0].family)
+})
+class ReadError extends Error {}
+const MAX_PAGE = 15 * 2 ** 20
+
+/** Downloads one public web page or document. Sends nothing but the address. */
+const readPage = async (address, hops = 0) => {
+  let url
+  try { url = new URL(address) } catch { throw new ReadError('This is not a complete web address.') }
+  if (url.protocol !== 'https:' || url.port || url.username || isIP(url.hostname.replace(/^\[|\]$/g, ''))) throw new ReadError('Only normal web addresses that start with https:// can be read.')
+  const res = await new Promise((resolve, reject) => {
+    const req = get(url, { lookup: publicLookup, signal: AbortSignal.timeout(25000), headers: { 'User-Agent': 'Mozilla/5.0 (compatible; TwoPockets)', Accept: 'text/html,application/pdf,text/csv,*/*;q=0.5', 'Accept-Language': 'en', 'Accept-Encoding': 'gzip, br' } }, resolve)
+    req.on('error', () => reject(new ReadError('The website could not be reached. Check the link and your connection.')))
+  })
+  if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+    res.destroy()
+    if (hops > 5) throw new ReadError('The website keeps redirecting.')
+    return readPage(new URL(res.headers.location, url).href, hops + 1)
+  }
+  if (res.statusCode !== 200) { res.destroy(); throw new ReadError(res.statusCode === 404 || res.statusCode === 410 ? 'This page does not exist any more. Look for its new address.' : `The website did not give out the page (code ${res.statusCode}).`) }
+  const unzip = { gzip: createGunzip, br: createBrotliDecompress }[res.headers['content-encoding']]
+  const chunks = []
+  let size = 0
+  try {
+    for await (const c of unzip ? res.on('error', () => {}).pipe(unzip()) : res) {
+      size += c.length
+      if (size > MAX_PAGE) throw new ReadError('This page is too large to read.')
+      chunks.push(c)
+    }
+  } catch (e) { throw e instanceof ReadError ? e : new ReadError('The website stopped answering. Try again later.') } finally { res.destroy() }
+  return { url: url.href, type: res.headers['content-type'] ?? '', content: Buffer.concat(chunks).toString('base64') }
+}
+
 let queue = Promise.resolve()
 const inTurn = (fn) => (queue = queue.then(fn, fn))
 
@@ -77,11 +122,14 @@ const api = async (name, body) => {
       || (body.method === 'PUT' && body.path === `${prefix}/contents/data.json`))
     return ok ? [200, await gh(body.method, body.path, body.body)] : [403, { error: 'Not allowed' }]
   }
+  if (name === 'read' && body) {
+    try { return [200, await readPage(String(body.url))] } catch (e) { if (e instanceof ReadError) return [422, { error: e.message }]; throw e }
+  }
   if (name === 'quit' && body) { setTimeout(() => process.exit(0), 100); return [200, {}] }
   return [404, { error: 'Not found' }]
 }
 
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' }
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' }
 const send = (res, code, type, content) => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY' }); res.end(content) }
 
 createServer(async (req, res) => {

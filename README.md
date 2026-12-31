@@ -9,6 +9,7 @@ A money tracker for students who live on two kinds of money: what the family sen
 - **Plan**: how much is needed for the next stretch, from real monthly averages, one-off costs and a safety cushion
 - **Report**: a PDF in English or Spanish to send home. Personal money is left out unless you include it
 - **Invest**: each fund, account or share separately, with where it is held, what is inside it and how it has developed
+- **Follow a link**: give an investment the web page or factsheet of its fund, and the app reads the price and works out what your money is worth. By hand works too
 - Repeating entries, balance checks against the bank, CSV export
 - Works offline and can be added to a phone's home screen
 
@@ -46,6 +47,14 @@ For syncing, the Mac version uses the [GitHub CLI](https://cli.github.com) sign-
 
 To get a newer version, run `npm run update` in the folder and open the app again.
 
+## Following a link
+
+Under Invest, open an investment and choose "Add a link or document". The app looks for the price per unit (NAV, VNI, Inventarwert, price and so on), its date, earlier prices and the ISIN, on the page itself or on a page embedded in it. It does not depend on the layout. If a page changes so much that nothing is found, or shows another ISIN, another currency or a jump of more than 25%, nothing is changed and the app says so.
+
+Each payment grows with the price from its own day on. Fees and payouts are not known, so entering the exact value now and then keeps it precise.
+
+Browsers do not let one website read another, so links are read by the Mac version, when it is open. The result reaches other devices by syncing. Documents (PDF, CSV, saved web pages) can be read anywhere, and stay on the device.
+
 ## Development
 
 ```
@@ -55,4 +64,4 @@ npm test
 npm run build
 ```
 
-React, TypeScript and Vite. The calculations are in `src/calc.ts`, and syncing in `src/merge.ts` and `src/engine.ts`, both with tests. `server/server.mjs` is the small local server for the Mac version. Pushing to `main` deploys to GitHub Pages.
+React, TypeScript and Vite. The calculations are in `src/calc.ts`, and syncing in `src/merge.ts` and `src/engine.ts`, and reading pages and documents in `src/reader.ts`, all with tests. `server/server.mjs` is the small local server for the Mac version. Pushing to `main` deploys to GitHub Pages.

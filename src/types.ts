@@ -66,7 +66,19 @@ export interface Holding {
   note?: string
   /** What a fund is made of, in percent. */
   mix?: { label: string; percent: number }[]
-  values: { date: string; at: string; value: number }[]
+  /** Set when the mix was read from a document, so a newer one may replace it. */
+  mixFrom?: string
+  /** `price` is the price per unit that applied when the value was entered. */
+  values: { date: string; at: string; value: number; price?: number }[]
+  /** Web page about it. */
+  link?: string
+  /** How the value is kept up to date. Not set: only by hand. */
+  track?: 'link' | 'document'
+  /** Identifies the investment, so prices of another one are never mixed in. */
+  isin?: string
+  priceCurrency?: string
+  /** Price of one unit by day. Not in cents, because prices can have more decimals. */
+  prices?: Record<string, number>
   u?: string
 }
 

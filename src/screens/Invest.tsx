@@ -1,11 +1,13 @@
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import type { Data, Holding, HoldingType } from '../types'
 import type { ScreenProps } from '../App'
-import { groupHoldings, holdingHistory, holdingState, holdingTypes, monthlyInto, sum } from '../calc'
-import { showDate, showDay, showMonth, monthOf, today } from '../dates'
+import { SourceDialog, safeLink, showPrice } from '../SourceDialog'
+import { checkLink, getChecks, subscribeChecks } from '../source'
+import { groupHoldings, holdingHistory, holdingState, holdingTypes, monthlyInto, priceOn, sum } from '../calc'
+import { addDays, showDate, showDay, showMonth, monthOf, today } from '../dates'
 import { uid } from '../defaults'
 import { amount, parseAmount } from '../money'
-import { update } from '../store'
+import { onMac, update } from '../store'
 import { BalanceLine } from '../charts'
 import { AmountField, Dialog, Field, Icon, Money, Segmented } from '../ui'
 
@@ -69,7 +71,7 @@ const Detail = ({ data, holding: h, add, back, edit, notify }: ScreenProps & { h
   const monthly = monthlyInto(data, h)
   const moves = data.entries.filter((e) => e.holdingId === h.id).sort((a, b) => (a.date + a.createdAt < b.date + b.createdAt ? 1 : -1))
   const isMix = !!h.mix || !h.type || ['fund', 'etf', 'pension', 'other'].includes(h.type)
-  const mix = h.mix ?? [], rest = 100 - sum(mix.map((m) => m.percent))
+  const mix = h.mix ?? [], rest = Number((100 - sum(mix.map((m) => m.percent))).toFixed(1))
   return <>
     <button className="link back" onClick={back}>All investments</button>
     <header className="page-head"><div><h1>{h.name}</h1>{describe(h) && <p className="hint">{describe(h)}</p>}</div><div className="buttons"><button onClick={edit}>Edit details</button><button className="primary" onClick={() => setValuing(true)}>Update value</button></div></header>
@@ -80,14 +82,16 @@ const Detail = ({ data, holding: h, add, back, edit, notify }: ScreenProps & { h
       {data.holdings.length > 1 && total > 0 && <div><dt>Share of all investments</dt><dd>{percent(s.value, total)}</dd></div>}
       {monthly > 0 && <div><dt>Going in each month</dt><dd><Money cents={monthly} /></dd></div>}
     </dl>
-    <p className="hint">{s.updated ? `You last entered its value on ${showDate(s.updated)}. Money added since then is counted on top.` : 'No value entered yet, so this shows what you put in. Look up the current value in your bank or broker app and use “Update value”.'}</p>
+    <p className="hint">{s.priced ? `Worked out from the price per unit and ${s.updated ? `the value you entered on ${showDate(s.updated)}` : 'your payments'}. Bank fees and payouts are not included, so it can differ a little from your bank. ${h.prior && !s.updated ? 'Money you put in before using this app counts from your first logged payment. ' : ''}If it differs, enter the exact figure with “Update value” and the app carries on from there.` : s.updated ? `You last entered its value on ${showDate(s.updated)}. Money added since then is counted on top.` : 'No value entered yet, so this shows what you put in. Look up the current value in your bank or broker app and use “Update value”.'}</p>
+    <Source holding={h} data={data} notify={notify} />
     {h.note && <section><h2>Notes</h2><p className="note">{h.note}</p></section>}
     <div className="split">
       {history.length > 1 && <section><h2>How it has developed</h2><BalanceLine pocket="personal" currency={data.settings.currency} rows={history.map((x) => ({ month: x.month, value: x.value }))} reference={{ label: 'What you put in', values: history.map((x) => x.contributed) }} label="Worth" /></section>}
       {isMix && <section><h2>What is inside</h2>
         {mix.length ? <ul className="bars">{[...mix, ...(rest > 0 ? [{ label: 'Not specified', percent: rest }] : [])].map((m) => <li key={m.label}>
-          <span>{m.label}</span><b>{amount((s.value * m.percent) / 100)}</b><small>{m.percent}%</small><div><i style={{ width: `${m.percent}%`, opacity: m.label === 'Not specified' ? 0.35 : 1 }} /></div>
+          <span>{m.label}</span><b>{amount((s.value * m.percent) / 100)}</b><small>{Math.round(m.percent)}%</small><div><i style={{ width: `${m.percent}%`, opacity: m.label === 'Not specified' ? 0.35 : 1 }} /></div>
         </li>)}</ul> : <div className="empty"><p>A fund is a mix of things, such as shares and bonds. Its factsheet lists the percentages: add them to see where your money really is.</p><button onClick={edit}>Add the mix</button></div>}
+        {h.mixFrom && <p className="hint">{safeLink(h.mixFrom) ? <>Read from <a href={h.mixFrom} target="_blank" rel="noreferrer">the factsheet</a>.</> : `Read from ${h.mixFrom}.`}</p>}
       </section>}
     </div>
     <section><div className="section-head"><h2>Money in and out</h2><button onClick={() => add({ pocket: 'personal', kind: 'invest', holdingId: h.id })}>Log money</button></div>
@@ -106,6 +110,28 @@ const Detail = ({ data, holding: h, add, back, edit, notify }: ScreenProps & { h
   </>
 }
 
+const Source = ({ holding: h, data, notify }: { holding: Holding; data: Data; notify: (m: string) => void }) => {
+  const [editing, setEditing] = useState(false)
+  const check = useSyncExternalStore(subscribeChecks, getChecks).get(h.id)
+  const link = safeLink(h.link)
+  const last = h.track && priceOn(h.prices, today())
+  const old = last && last.day < addDays(today(), h.track === 'link' ? -10 : -45)
+  return <section>
+    <div className="section-head"><h2>Link and updates</h2><div className="buttons">
+      {h.track === 'link' && link && onMac() && <button disabled={check?.busy} onClick={() => void checkLink(h.id)}>{check?.busy ? 'Reading…' : 'Check now'}</button>}
+      {(link || h.track) && <button onClick={() => setEditing(true)}>Change</button>}
+    </div></div>
+    {link || h.track ? <div className="source">
+      {link && <a href={link} target="_blank" rel="noreferrer">{new URL(link).hostname.replace(/^www\./, '')}</a>}
+      {last && <p><strong>{showPrice(last.price, h.priceCurrency)}</strong> per unit on {showDate(last.day)}</p>}
+      <small>{h.track === 'link' ? (last || onMac() ? 'Updated automatically from the link while the Mac app is open.' : 'Waiting for the Mac app to read the link.') : h.track === 'document' ? 'Updated when you add a document.' : 'Updated by hand.'}{h.track && h.priceCurrency && h.priceCurrency !== data.settings.currency ? ` The price is in ${h.priceCurrency}; changes in the exchange rate are not counted.` : ''}</small>
+      {check?.problem ? <p className="error" role="alert">{check.problem} {last ? 'Nothing was changed: the last good price is still used.' : ''}</p>
+        : old && <p className="error">This price is getting old. {h.track === 'link' ? 'Open the Mac app to update it, or check that the link still works.' : 'Add a newer document.'}</p>}
+    </div> : <div className="empty"><p>Add the web page about this investment to open it from here. The app can also read the price from it, or from a document, and keep the value up to date.</p><button onClick={() => setEditing(true)}>Add a link or document</button></div>}
+    {editing && <SourceDialog data={data} holding={h} onClose={() => setEditing(false)} notify={notify} />}
+  </section>
+}
+
 const ValueDialog = ({ holding, onClose, notify }: { holding: Holding; onClose: () => void; notify: (m: string) => void }) => {
   const [text, setText] = useState('')
   const cents = parseAmount(text)
@@ -114,7 +140,7 @@ const ValueDialog = ({ holding, onClose, notify }: { holding: Holding; onClose: 
     <form data-pocket="personal" onSubmit={(e) => {
       e.preventDefault()
       if (!ok) return
-      update((d) => ({ ...d, holdings: d.holdings.map((h) => (h.id === holding.id ? { ...h, values: [...h.values, { date: today(), at: new Date().toISOString(), value: cents }] } : h)) }))
+      update((d) => ({ ...d, holdings: d.holdings.map((h) => (h.id === holding.id ? { ...h, values: [...h.values, { date: today(), at: new Date().toISOString(), value: cents, price: h.track && priceOn(h.prices, today())?.price }] } : h)) }))
       notify('Value updated'); onClose()
     }}>
       <Field label="Worth today" hint="The full value your bank or broker shows, including everything you have put in so far."><input data-focus inputMode="decimal" value={text} onChange={(e) => setText(e.target.value)} placeholder="0.00" /></Field>
@@ -143,7 +169,8 @@ const EditDialog = ({ data, holding, onClose, onSaved }: { data: Data; holding?:
       if (parts.some((m) => !m.label || !(m.percent > 0))) return setError('Each part of the mix needs a name and a percentage.')
       if (sum(parts.map((m) => m.percent)) > 100.01) return setError('The mix adds up to more than 100%.')
       const id = holding?.id ?? uid()
-      const details = { name: name.trim(), type: type || undefined, place: place.trim() || undefined, note: note.trim() || undefined, prior: prior ?? undefined, mix: parts.length ? parts : undefined }
+      const kept = holding?.mix && JSON.stringify(parts) === JSON.stringify(holding.mix.map((m) => ({ label: m.label, percent: m.percent })))
+      const details = { name: name.trim(), type: type || undefined, place: place.trim() || undefined, note: note.trim() || undefined, prior: prior ?? undefined, mix: parts.length ? parts : undefined, mixFrom: kept ? holding?.mixFrom : undefined }
       update((d) => ({ ...d, holdings: holding ? d.holdings.map((h) => (h.id === id ? { ...h, ...details } : h)) : [...d.holdings, { id, values: [], ...details }] }))
       onSaved(id); onClose()
     }}>

@@ -153,15 +153,29 @@ export const holdingTypes: Record<HoldingType, string> = {
   fund: 'Managed fund', etf: 'Index fund or ETF', shares: 'Shares', bonds: 'Bonds', pension: 'Pension', savings: 'Savings account', crypto: 'Crypto', other: 'Other',
 }
 
-/** What was put in and what it is worth, now or at the end of an earlier day. */
+/** The unit price in force on a day: the last one until then, or else the first one known. */
+export const priceOn = (prices: Record<string, number> | undefined, date: string) => {
+  const days = Object.keys(prices ?? {}).sort()
+  const day = days.filter((x) => x <= date).at(-1) ?? days[0]
+  return day ? { day, price: prices![day] } : undefined
+}
+
+/**
+ * What was put in and what it is worth, now or at the end of an earlier day.
+ * With unit prices, the last value entered and every payment since then grow with the price from their own day on.
+ */
 export const holdingState = (d: Data, h: Holding, upTo = '9999') => {
   const moves = d.entries.filter((e) => e.holdingId === h.id && (e.kind === 'invest' || e.kind === 'divest') && e.date <= upTo)
   const signed = (e: Entry) => (e.kind === 'invest' ? e.amount : -e.amount)
   const contributed = (h.prior ?? 0) + sum(moves.map(signed))
   const last = h.values.filter((v) => v.date <= upTo).sort((a, b) => (a.date + a.at < b.date + b.at ? -1 : 1)).at(-1)
-  if (!last) return { contributed, value: contributed, updated: undefined }
-  const since = moves.filter((e) => e.date > last.date || (e.date === last.date && e.createdAt > last.at))
-  return { contributed, value: last.value + sum(since.map(signed)), updated: last.date }
+  const since = last ? moves.filter((e) => e.date > last.date || (e.date === last.date && e.createdAt > last.at)) : moves
+  const now = h.track ? priceOn(h.prices, upTo) : undefined
+  const grown = (cents: number, date: string, price = priceOn(h.prices, date)?.price) => (now && price ? (cents * now.price) / price : cents)
+  // Nobody knows when earlier money went in, so it counts from the first payment that is known.
+  const start = moves.map((e) => e.date).sort()[0] ?? Object.keys(h.prices ?? {}).sort()[0] ?? ''
+  const opening = last ? grown(last.value, last.date, last.price) : grown(h.prior ?? 0, start)
+  return { contributed, value: Math.round(opening + sum(since.map((e) => grown(signed(e), e.date)))), updated: last?.date, priced: now }
 }
 
 /** Month-end values since the first contribution or value. */
