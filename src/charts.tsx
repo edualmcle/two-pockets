@@ -44,12 +44,12 @@ export const MonthBars = ({ rows, pocket, average, currency }: { rows: { month: 
   )
 }
 
-/** Balance at the end of each month. */
-export const BalanceLine = ({ rows, pocket, currency }: { rows: { month: string; value: number }[]; pocket: Pocket; currency: string }) => {
+/** Balance at the end of each month, optionally against a dashed reference line. */
+export const BalanceLine = ({ rows, pocket, currency, reference, label = 'Balance' }: { rows: { month: string; value: number }[]; pocket: Pocket; currency: string; reference?: { label: string; values: number[] }; label?: string }) => {
   const [ref, width] = useWidth()
   const [hover, setHover] = useState<number | null>(null)
   const h = 180, left = 46, right = 14, bottom = 26, top = 14
-  const max = niceMax(Math.max(...rows.map((r) => r.value)))
+  const max = niceMax(Math.max(...rows.map((r) => r.value), ...(reference?.values ?? [])))
   const low = Math.min(0, ...rows.map((r) => r.value))
   const min = low < 0 ? -niceMax(-low) : 0
   const y = (v: number) => top + (h - top - bottom) * (1 - (v - min) / (max - min))
@@ -59,13 +59,15 @@ export const BalanceLine = ({ rows, pocket, currency }: { rows: { month: string;
   const move = (clientX: number, el: Element) => setHover(Math.max(0, Math.min(rows.length - 1, Math.round((clientX - el.getBoundingClientRect().left - x(0)) / step))))
   return (
     <div ref={ref} className="chart" data-pocket={pocket}>
-      <svg width={width} height={h} role="img" aria-label={`Balance at month end: ${rows.map((r) => `${showMonth(r.month)} ${amount(r.value)}`).join(', ')}`} onPointerMove={(e) => move(e.clientX, e.currentTarget)} onPointerLeave={() => setHover(null)}>
+      <svg width={width} height={h} role="img" aria-label={`${label} at month end: ${rows.map((r) => `${showMonth(r.month)} ${amount(r.value)}`).join(', ')}`} onPointerMove={(e) => move(e.clientX, e.currentTarget)} onPointerLeave={() => setHover(null)}>
         {[...new Set([min, 0, max])].map((t) => <g key={t}><line className="grid" x1={left} x2={width} y1={y(t)} y2={y(t)} /><text className="tick" x={left - 8} y={y(t) + 4} textAnchor="end">{amount(t, false)}</text></g>)}
         {hover !== null && <line className="cross" x1={x(hover)} x2={x(hover)} y1={top} y2={h - bottom} />}
+        {reference && <polyline className="reference" points={reference.values.map((v, i) => `${x(i)},${y(v)}`).join(' ')} />}
         <polyline className="line" points={rows.map((r, i) => `${x(i)},${y(r.value)}`).join(' ')} />
         {rows.map((r, i) => <g key={r.month}>{(hover === i || rows.length <= 12) && <circle className="dot" cx={x(i)} cy={y(r.value)} r={hover === i ? 5.5 : 4} />}{i % every === 0 && <text className="tick" x={x(i)} y={h - 6} textAnchor="middle">{showMonthShort(r.month)}</text>}</g>)}
       </svg>
-      {hover !== null && rows[hover] && <div className="tip" style={{ left: Math.min(Math.max(x(hover), 80), width - 80), top: 0 }}><strong>{currency} {amount(rows[hover].value)}</strong>end of {showMonth(rows[hover].month)}</div>}
+      {hover !== null && rows[hover] && <div className="tip" style={{ left: Math.min(Math.max(x(hover), 80), width - 80), top: 0 }}><strong>{currency} {amount(rows[hover].value)}</strong>end of {showMonth(rows[hover].month)}{reference && <span>{reference.label}: {amount(reference.values[hover])}</span>}</div>}
+      {reference && <p className="legend"><i className="solid" />{label}<i className="dash" />{reference.label}</p>}
     </div>
   )
 }

@@ -15,7 +15,10 @@ export const sampleData = (): Data => {
   add(first, 'personal', 'adjust', 42000, undefined, 'Starting balance')
   add(first, 'study', 'income', 720000, 's-parents', 'Autumn transfer')
   add(addDays(first, 9), 'study', 'expense', 65000, 's-tuition', 'Semester fee')
-  d.holdings = [{ id: 'fund', name: 'World index fund', values: [{ date: addDays(addMonths(first, 3), 9), at: addDays(addMonths(first, 3), 9) + 'T18:00:00Z', value: 24650 }] }]
+  d.holdings = [
+    { id: 'managed', name: 'Balanced fund', type: 'fund', place: 'City Bank', prior: 40000, mix: [{ label: 'Shares', percent: 60 }, { label: 'Bonds', percent: 35 }, { label: 'Cash', percent: 5 }], values: [] },
+    { id: 'fund', name: 'World index fund', type: 'etf', place: 'Online broker', values: [{ date: addDays(addMonths(first, 3), 9), at: addDays(addMonths(first, 3), 9) + 'T18:00:00Z', value: 24650 }] },
+  ]
   for (let i = 0; i <= 4; i++) {
     const m = addMonths(first, i)
     const day = (n: number) => addDays(m, n)
@@ -34,6 +37,7 @@ export const sampleData = (): Data => {
   d.plan = { ...d.plan, start, end: addDays(addMonths(start, 5), -1), oneOffs: [{ id: uid(), label: 'Tuition', amount: 65000 }] }
   const next = addMonths(monthOf(now) + '-01', 1)
   d.recurring = [
+    { id: uid(), pocket: 'personal', kind: 'invest', amount: 6000, holdingId: 'fund', day: 9, everyMonths: 1, next: addDays(next, 8) },
     { id: uid(), pocket: 'study', kind: 'expense', amount: 68000, categoryId: 's-rent', day: 1, everyMonths: 1, next },
     { id: uid(), pocket: 'personal', kind: 'expense', amount: 1200, categoryId: 'p-subs', note: 'Music', day: 3, everyMonths: 1, next: addDays(next, 2) },
   ]

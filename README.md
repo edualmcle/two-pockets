@@ -8,7 +8,8 @@ A money tracker for students who live on two kinds of money: what the family sen
 - **Cycles** of any length: name a semester, a summer or an exchange, and entries fall into it by date
 - **Plan**: how much is needed for the next stretch, from real monthly averages, one-off costs and a safety cushion
 - **Report**: a PDF in English or Spanish to send home. Personal money is left out unless you include it
-- Repeating entries, balance checks against the bank, investments, CSV export
+- **Invest**: each fund, account or share separately, with where it is held, what is inside it and how it has developed
+- Repeating entries, balance checks against the bank, CSV export
 - Works offline and can be added to a phone's home screen
 
 ## Your data

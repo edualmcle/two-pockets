@@ -1,4 +1,4 @@
-import type { Data, Entry, Holding, Pocket, Range } from './types'
+import type { Data, Entry, Holding, HoldingType, Pocket, Range } from './types'
 import { addDays, addMonths, monthEnd, monthOf, monthSpan, monthsIn, today } from './dates'
 
 export const other = (p: Pocket): Pocket => (p === 'study' ? 'personal' : 'study')
@@ -149,14 +149,46 @@ export const personalOutlook = (d: Data, now = today()) => {
   return { months, income, spent, invested, net: income - spent - invested, cash: balance(d, 'personal', now), rough: !complete.length || spending.rough }
 }
 
-export const holdingState = (d: Data, h: Holding) => {
-  const moves = d.entries.filter((e) => e.holdingId === h.id && (e.kind === 'invest' || e.kind === 'divest'))
+export const holdingTypes: Record<HoldingType, string> = {
+  fund: 'Managed fund', etf: 'Index fund or ETF', shares: 'Shares', bonds: 'Bonds', pension: 'Pension', savings: 'Savings account', crypto: 'Crypto', other: 'Other',
+}
+
+/** What was put in and what it is worth, now or at the end of an earlier day. */
+export const holdingState = (d: Data, h: Holding, upTo = '9999') => {
+  const moves = d.entries.filter((e) => e.holdingId === h.id && (e.kind === 'invest' || e.kind === 'divest') && e.date <= upTo)
   const signed = (e: Entry) => (e.kind === 'invest' ? e.amount : -e.amount)
   const contributed = (h.prior ?? 0) + sum(moves.map(signed))
-  const last = [...h.values].sort((a, b) => (a.date + a.at < b.date + b.at ? -1 : 1)).at(-1)
+  const last = h.values.filter((v) => v.date <= upTo).sort((a, b) => (a.date + a.at < b.date + b.at ? -1 : 1)).at(-1)
   if (!last) return { contributed, value: contributed, updated: undefined }
   const since = moves.filter((e) => e.date > last.date || (e.date === last.date && e.createdAt > last.at))
   return { contributed, value: last.value + sum(since.map(signed)), updated: last.date }
+}
+
+/** Month-end values since the first contribution or value. */
+export const holdingHistory = (d: Data, h: Holding, now = today()) => {
+  const first = [...d.entries.filter((e) => e.holdingId === h.id).map((e) => e.date), ...h.values.map((v) => v.date)].sort()[0]
+  if (!first || first > now) return []
+  return monthsIn({ start: first, end: now }).map((month) => {
+    const end = monthEnd(month)
+    const { contributed, value } = holdingState(d, h, end > now ? now : end)
+    return { month, contributed, value }
+  })
+}
+
+/** Repeating contributions, per month. */
+export const monthlyInto = (d: Data, h: Holding) => sum(d.recurring.filter((r) => r.holdingId === h.id && r.kind === 'invest').map((r) => r.amount / r.everyMonths))
+
+export const groupHoldings = (d: Data, by: 'name' | 'type' | 'place') => {
+  const groups = new Map<string, { key: string; label: string; value: number }>()
+  for (const h of d.holdings) {
+    const label = by === 'name' ? h.name : by === 'type' ? (h.type ? holdingTypes[h.type] : 'Type not set') : h.place?.trim() || 'Place not set'
+    // Two investments may share a name, but the same bank typed in another case is one place.
+    const key = by === 'name' ? h.id : label.toLowerCase()
+    const g = groups.get(key) ?? { key, label, value: 0 }
+    g.value += holdingState(d, h).value
+    groups.set(key, g)
+  }
+  return [...groups.values()].sort((a, b) => b.value - a.value)
 }
 
 /** Entries logged at least three times with the same amount: offered as one-tap shortcuts. */

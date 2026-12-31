@@ -53,11 +53,19 @@ export interface Recurring {
   u?: string
 }
 
+export type HoldingType = 'fund' | 'etf' | 'shares' | 'bonds' | 'pension' | 'savings' | 'crypto' | 'other'
+
 export interface Holding {
   id: string
   name: string
   /** Put in before the app was used, so it never touched a tracked balance. */
   prior?: number
+  type?: HoldingType
+  /** Bank, broker or platform. */
+  place?: string
+  note?: string
+  /** What a fund is made of, in percent. */
+  mix?: { label: string; percent: number }[]
   values: { date: string; at: string; value: number }[]
   u?: string
 }

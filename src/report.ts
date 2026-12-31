@@ -18,7 +18,7 @@ const text = {
     months: 'Month by month', month: 'Month', next: 'Looking ahead', planFor: (a: string, b: string, n: string) => `Plan for ${a} to ${b} (${n} months)`,
     everyday: (n: string, m: string) => `Everyday costs: ${n} months at ${m}`, cushion: 'Safety cushion', need: 'Total needed', cash: 'Available today', gap: 'Spending until the plan starts',
     ask: 'Amount to send', enough: 'Nothing to send. Left over', basis: (a: string, b: string) => `Based on average spending from ${a} to ${b}. One-off costs are planned separately.`, rough: 'Rough estimate: there is no complete month of spending yet.',
-    entries: 'All study entries', date: 'Date', what: 'What', sum: 'Amount', page: (a: number, b: number) => `Page ${a} of ${b}`, investments: 'Investments: worth now', contributed: 'put in', correction: 'Correction', transferOut: 'Moved to personal', transferIn: 'Moved from personal', none: 'No spending in this period.',
+    entries: 'All study entries', date: 'Date', what: 'What', sum: 'Amount', page: (a: number, b: number) => `Page ${a} of ${b}`, investments: 'Investments', contributed: 'Put in', worth: 'Worth', correction: 'Correction', transferOut: 'Moved to personal', transferIn: 'Moved from personal', none: 'No spending in this period.',
   },
   es: {
     locale: 'es-ES', report: 'Finanzas de estudios', by: 'Preparado por', on: 'el', to: 'al', study: 'Dinero para estudios', personal: 'Dinero personal',
@@ -28,7 +28,7 @@ const text = {
     months: 'Mes a mes', month: 'Mes', next: 'Próximo período', planFor: (a: string, b: string, n: string) => `Plan del ${a} al ${b} (${n} meses)`,
     everyday: (n: string, m: string) => `Gastos habituales: ${n} meses a ${m}`, cushion: 'Margen de seguridad', need: 'Total necesario', cash: 'Disponible hoy', gap: 'Gasto hasta el inicio del plan',
     ask: 'Cantidad a enviar', enough: 'No hace falta enviar nada. Sobran', basis: (a: string, b: string) => `Según el gasto medio de ${a} a ${b}. Los gastos únicos se planifican aparte.`, rough: 'Estimación aproximada: todavía no hay un mes completo de gastos.',
-    entries: 'Todos los movimientos de estudios', date: 'Fecha', what: 'Concepto', sum: 'Importe', page: (a: number, b: number) => `Página ${a} de ${b}`, investments: 'Inversiones: valor actual', contributed: 'aportado', correction: 'Corrección', transferOut: 'Movido a personal', transferIn: 'Movido desde personal', none: 'Sin gastos en este período.',
+    entries: 'Todos los movimientos de estudios', date: 'Fecha', what: 'Concepto', sum: 'Importe', page: (a: number, b: number) => `Página ${a} de ${b}`, investments: 'Inversiones', contributed: 'Aportado', worth: 'Valor', correction: 'Corrección', transferOut: 'Movido a personal', transferIn: 'Movido desde personal', none: 'Sin gastos en este período.',
   },
 }
 const spanish: Record<string, string> = {
@@ -156,8 +156,15 @@ export const buildReport = (d: Data, o: ReportOptions): jsPDF => {
     font(18, true); put(t.personal, L, y); y += 9
     pocketPart('personal')
     if (d.holdings.length) {
-      const h = d.holdings.map((x) => holdingState(d, x))
-      line(`${t.investments} (${t.contributed} ${money(sum(h.map((x) => x.contributed)))})`, money(sum(h.map((x) => x.value))))
+      heading(t.investments)
+      font(8.5, false, SOFT); put(t.contributed, 150, y, 'right'); put(t.worth, R, y, 'right'); y += 6
+      const rows = d.holdings.map((h) => ({ h, ...holdingState(d, h, r.end) })).filter((x) => x.contributed || x.value).sort((a, b) => b.value - a.value)
+      const row = (name: string, put_: number, worth: number, strong = false) => {
+        room(8); if (strong) rule(y - 4.6)
+        font(10, strong); put(fit(name, 100), L, y); put(amount(put_), 150, y, 'right'); put(amount(worth), R, y, 'right'); y += 6.4
+      }
+      rows.forEach((x) => row(x.h.place ? `${x.h.name} (${x.h.place})` : x.h.name, x.contributed, x.value))
+      if (rows.length > 1) row(t.total, sum(rows.map((x) => x.contributed)), sum(rows.map((x) => x.value)), true)
     }
   }
 

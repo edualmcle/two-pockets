@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Data, Entry } from './types'
 import { emptyData } from './defaults'
-import { balance, forecast, holdingState, pace, runsOut, summarize } from './calc'
+import { balance, forecast, groupHoldings, holdingHistory, holdingState, pace, runsOut, summarize } from './calc'
 import { addMonths, monthSpan } from './dates'
 import { amount, parseAmount } from './money'
 
@@ -91,4 +91,17 @@ it('values holdings from the last update plus later contributions', () => {
   const inv = (date: string, amount: number, kind: Entry['kind'] = 'invest') => e({ pocket: 'personal', kind, holdingId: 'h', date, amount, createdAt: date + 'T09:00' })
   const s = holdingState(make([inv('2030-01-01', 10000), inv('2030-02-01', 5000), inv('2030-03-01', 2000, 'divest')]), h)
   expect(s).toEqual({ contributed: 13000, value: 15000, updated: '2030-01-10' })
+})
+
+it('keeps investments apart and follows them over time', () => {
+  const inv = (holdingId: string, date: string, amount: number) => e({ pocket: 'personal', kind: 'invest', holdingId, date, amount, createdAt: date + 'T09:00' })
+  const a = { id: 'a', name: 'A', type: 'fund' as const, place: 'My Bank', prior: 1000, values: [{ date: '2030-02-15', at: '2030-02-15T12:00', value: 12500 }] }
+  const b = { id: 'b', name: 'B', type: 'etf' as const, place: 'my bank', values: [] }
+  const d = make([inv('a', '2030-01-01', 5000), inv('a', '2030-02-01', 5000), inv('a', '2030-03-01', 5000), inv('b', '2030-03-01', 700)], { holdings: [a, b] })
+  expect(holdingHistory(d, a, '2030-03-10')).toEqual([
+    { month: '2030-01', contributed: 6000, value: 6000 }, { month: '2030-02', contributed: 11000, value: 12500 }, { month: '2030-03', contributed: 16000, value: 17500 },
+  ])
+  expect(groupHoldings(d, 'name').map((g) => g.value)).toEqual([17500, 700])
+  expect(groupHoldings(d, 'place')).toMatchObject([{ value: 18200 }])
+  expect(groupHoldings(d, 'type').map((g) => g.label)).toEqual(['Managed fund', 'Index fund or ETF'])
 })
