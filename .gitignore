@@ -1,0 +1,9 @@
+node_modules
+dist
+.DS_Store
+*private*.json
+*backup*.json
+*.xlsx
+*.csv
+*.pdf
+.claude

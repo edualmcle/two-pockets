@@ -1,0 +1,81 @@
+/** All money is stored as integer cents. All dates are local `YYYY-MM-DD` strings. */
+export type Pocket = 'study' | 'personal'
+
+/**
+ * expense / income  – normal spending and earning
+ * invest / divest   – money moved from cash into an investment and back
+ * transfer          – from `pocket` into the other pocket
+ * adjust            – signed correction (opening balance, reconciling with the bank)
+ */
+export type Kind = 'expense' | 'income' | 'invest' | 'divest' | 'transfer' | 'adjust'
+
+export interface Entry {
+  id: string
+  date: string
+  /** Only the month is known (imported from a monthly sheet). */
+  monthOnly?: boolean
+  pocket: Pocket
+  kind: Kind
+  /** Positive, except for `adjust`, which is signed. */
+  amount: number
+  categoryId?: string
+  holdingId?: string
+  note?: string
+  createdAt: string
+}
+
+export interface Category {
+  id: string
+  name: string
+  pocket: Pocket
+  kind: 'expense' | 'income'
+  /** Happens once in a while (tuition, permits): left out of monthly averages. */
+  oneOff?: boolean
+}
+
+export interface Cycle { id: string; name: string; start: string; end: string }
+
+export interface Recurring {
+  id: string
+  pocket: Pocket
+  kind: 'expense' | 'income' | 'invest'
+  amount: number
+  categoryId?: string
+  holdingId?: string
+  note?: string
+  /** Day of month it falls on; clamped in short months. */
+  day: number
+  everyMonths: number
+  next: string
+}
+
+export interface Holding {
+  id: string
+  name: string
+  /** Put in before the app was used, so it never touched a tracked balance. */
+  prior?: number
+  values: { date: string; at: string; value: number }[]
+}
+
+export interface Plan {
+  start: string
+  end: string
+  /** Monthly amount per category, replacing the average. */
+  overrides: Record<string, number>
+  oneOffs: { id: string; label: string; amount: number }[]
+  safety: 'none' | 'likely' | 'safe'
+}
+
+export interface Data {
+  version: 1
+  settings: { name: string; currency: string; lastBackup?: string }
+  entries: Entry[]
+  categories: Category[]
+  cycles: Cycle[]
+  recurring: Recurring[]
+  holdings: Holding[]
+  plan: Plan
+  sample?: boolean
+}
+
+export interface Range { start: string; end: string }

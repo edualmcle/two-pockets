@@ -1,0 +1,97 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { Data } from './types'
+import { setData, useData, useSaveFailed, validate } from './store'
+import { emptyData } from './defaults'
+import { sampleData } from './sample'
+import { Icon } from './ui'
+import { EntryDialog, type EntrySeed } from './EntryDialog'
+import { Home } from './screens/Home'
+import { Activity } from './screens/Activity'
+import { Insights } from './screens/Insights'
+import { PlanScreen } from './screens/Plan'
+import { Invest } from './screens/Invest'
+import { Settings } from './screens/Settings'
+import { ReportDialog } from './screens/Report'
+
+const tabs = [['home', 'Home', 'home'], ['activity', 'Activity', 'list'], ['insights', 'Insights', 'chart'], ['plan', 'Plan', 'plan'], ['invest', 'Invest', 'invest']] as const
+type Tab = (typeof tabs)[number][0] | 'settings'
+
+export interface ScreenProps { data: Data; add: (seed: EntrySeed) => void; report: () => void; go: (t: string) => void; notify: (m: string, undo?: () => void) => void }
+
+const readHash = (): Tab => {
+  const h = location.hash.slice(1)
+  return h === 'settings' || tabs.some(([t]) => t === h) ? (h as Tab) : 'home'
+}
+
+export const readBackup = async (file: File) => validate(JSON.parse(await file.text().catch(() => '')))
+
+export const App = () => {
+  const data = useData()
+  const saveFailed = useSaveFailed()
+  const [tab, setTab] = useState<Tab>(readHash)
+  const [seed, setSeed] = useState<EntrySeed | null>(null)
+  const [reporting, setReporting] = useState(false)
+  const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null)
+  const timer = useRef(0)
+  const notify = useCallback((text: string, undo?: () => void) => { setToast({ text, undo }); clearTimeout(timer.current); timer.current = window.setTimeout(() => setToast(null), undo ? 7000 : 3500) }, [])
+  const go = (t: string) => { location.hash = t }
+
+  useEffect(() => {
+    const f = () => { setTab(readHash()); scrollTo(0, 0) }
+    addEventListener('hashchange', f)
+    return () => removeEventListener('hashchange', f)
+  }, [])
+
+  if (!data) return <Welcome />
+  const props: ScreenProps = { data, add: setSeed, report: () => setReporting(true), go, notify }
+  const nav = tabs.map(([id, label, icon]) => <a key={id} href={`#${id}`} aria-current={tab === id ? 'page' : undefined}><Icon name={icon} /><span>{label}</span></a>)
+
+  return (
+    <div className="shell">
+      <aside>
+        <a className="brand" href="#home"><img src={import.meta.env.BASE_URL + 'icon.svg'} alt="" width="30" height="30" />Two Pockets</a>
+        <button className="primary add-wide" onClick={() => setSeed({ pocket: 'study' })}><Icon name="plus" size={18} />Add entry</button>
+        <nav aria-label="Main">{nav}</nav>
+        <a className="settings-link" href="#settings" aria-current={tab === 'settings' ? 'page' : undefined}><Icon name="gear" /><span>Settings</span></a>
+      </aside>
+      <main>
+        <div className="topbar"><a className="brand" href="#home"><img src={import.meta.env.BASE_URL + 'icon.svg'} alt="" width="26" height="26" />Two Pockets</a><a className="icon-button" href="#settings" aria-label="Settings"><Icon name="gear" /></a></div>
+        {saveFailed && <div className="banner bad" role="alert">Your browser refused to save the last change. Download a backup in Settings before closing this page.</div>}
+        {data.sample && <div className="banner"><span>You are looking at made-up sample data.</span><button onClick={() => { setData(null); go('home') }}>Clear it and start</button></div>}
+        {tab === 'home' && <Home {...props} />}
+        {tab === 'activity' && <Activity {...props} />}
+        {tab === 'insights' && <Insights {...props} />}
+        {tab === 'plan' && <PlanScreen {...props} />}
+        {tab === 'invest' && <Invest {...props} />}
+        {tab === 'settings' && <Settings {...props} />}
+      </main>
+      <nav className="bottom" aria-label="Main">{nav}</nav>
+      <button className="fab" aria-label="Add entry" onClick={() => setSeed({ pocket: 'study' })}><Icon name="plus" size={26} /></button>
+      {seed && <EntryDialog data={data} seed={seed} onClose={() => setSeed(null)} notify={notify} />}
+      {reporting && <ReportDialog data={data} onClose={() => setReporting(false)} notify={notify} />}
+      <div className="toast" role="status" data-show={!!toast}>{toast?.text}{toast?.undo && <button onClick={() => { toast.undo!(); setToast(null) }}>Undo</button>}</div>
+    </div>
+  )
+}
+
+const Welcome = () => {
+  const [error, setError] = useState('')
+  return (
+    <main className="welcome">
+      <img src={import.meta.env.BASE_URL + 'icon.svg'} alt="" width="72" height="72" />
+      <h1>Two Pockets</h1>
+      <p>Keep the money your family sends for your studies apart from your own. See how long each lasts, and send home a clear report.</p>
+      <div className="stack">
+        <button className="primary" onClick={() => setData(emptyData())}>Start fresh</button>
+        <label className="button">Load a backup file<input type="file" accept=".json,application/json" className="visually-hidden" onChange={async (e) => {
+          const f = e.target.files?.[0]
+          if (!f) return
+          try { setData(await readBackup(f)) } catch (x) { setError(x instanceof SyntaxError ? 'This file is not a Two Pockets backup.' : (x as Error).message) }
+        }} /></label>
+        <button onClick={() => setData(sampleData())}>Look around with sample data</button>
+      </div>
+      <p className="error" role="alert">{error}</p>
+      <small>No account. What you enter is stored only in this browser.</small>
+    </main>
+  )
+}

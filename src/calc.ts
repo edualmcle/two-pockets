@@ -1,0 +1,176 @@
+import type { Data, Entry, Holding, Pocket, Range } from './types'
+import { addDays, addMonths, monthEnd, monthOf, monthSpan, monthsIn, today } from './dates'
+
+export const other = (p: Pocket): Pocket => (p === 'study' ? 'personal' : 'study')
+export const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0)
+const inRange = (e: Entry, r?: Range) => !r || (e.date >= r.start && e.date <= r.end)
+
+/** What an entry does to the cash in a pocket. */
+export const effect = (e: Entry, p: Pocket): number => {
+  if (e.kind === 'transfer') return e.pocket === p ? -e.amount : e.amount
+  if (e.pocket !== p) return 0
+  return e.kind === 'expense' || e.kind === 'invest' ? -e.amount : e.amount
+}
+
+export const balance = (d: Data, p: Pocket, upTo?: string) =>
+  sum(d.entries.filter((e) => !upTo || e.date <= upTo).map((e) => effect(e, p)))
+
+export interface Summary {
+  opening: number; income: number; spent: number; invested: number; moved: number; adjusted: number; closing: number
+}
+/** opening + income - spent - invested + moved + adjusted always equals closing. */
+export const summarize = (d: Data, p: Pocket, r: Range): Summary => {
+  const s: Summary = { opening: balance(d, p, addDays(r.start, -1)), income: 0, spent: 0, invested: 0, moved: 0, adjusted: 0, closing: balance(d, p, r.end) }
+  for (const e of d.entries) {
+    if (!inRange(e, r)) continue
+    if (e.kind === 'transfer') s.moved += effect(e, p)
+    else if (e.pocket !== p) continue
+    else if (e.kind === 'income') s.income += e.amount
+    else if (e.kind === 'expense') s.spent += e.amount
+    else if (e.kind === 'invest') s.invested += e.amount
+    else if (e.kind === 'divest') s.invested -= e.amount
+    else s.adjusted += e.amount
+  }
+  return s
+}
+
+export const byCategory = (d: Data, p: Pocket, r: Range, kind: 'expense' | 'income' = 'expense') => {
+  const totals = new Map<string, number>()
+  for (const e of d.entries)
+    if (e.pocket === p && e.kind === kind && inRange(e, r)) totals.set(e.categoryId ?? '', (totals.get(e.categoryId ?? '') ?? 0) + e.amount)
+  return [...totals]
+    .map(([id, total]) => ({ id, total, category: d.categories.find((c) => c.id === id) }))
+    .sort((a, b) => b.total - a.total)
+}
+
+export const byMonth = (d: Data, p: Pocket, r: Range) =>
+  monthsIn(r).map((month) => {
+    const start = month + '-01', end = monthEnd(month)
+    return { month, ...summarize(d, p, { start: start < r.start ? r.start : start, end: end > r.end ? r.end : end }) }
+  })
+
+export const fullRange = (d: Data, now = today()): Range => {
+  // A starting balance is dated just before tracking begins and should not open an empty month.
+  const dates = d.entries.filter((e) => e.kind !== 'adjust').map((e) => e.date).sort()
+  return { start: dates[0] ?? monthOf(now) + '-01', end: dates.length && dates[dates.length - 1] > now ? dates[dates.length - 1] : now }
+}
+
+export interface Pace {
+  /** Months the averages come from. */
+  months: string[]
+  /** Average monthly spending per everyday category, in cents. */
+  categories: { id: string; average: number }[]
+  monthly: number
+  /** Month-to-month standard deviation of everyday spending. */
+  spread: number
+  /** True when there is no complete month yet and a partial one was scaled up. */
+  rough: boolean
+}
+
+/** Everyday spending pace from the last complete months. One-off categories are left out. */
+export const pace = (d: Data, p: Pocket, now = today(), maxMonths = 6): Pace => {
+  const oneOff = new Set(d.categories.filter((c) => c.oneOff).map((c) => c.id))
+  const mine = d.entries.filter((e) => e.pocket === p && e.kind === 'expense' && e.date <= now && !oneOff.has(e.categoryId ?? ''))
+  const none: Pace = { months: [], categories: [], monthly: 0, spread: 0, rough: true }
+  if (!mine.length) return none
+  const first = mine.map((e) => e.date).sort()[0]
+  const complete = monthsIn({ start: first, end: now }).filter((m) => monthEnd(m) <= now)
+  // A month started late would drag the average down, so it is only used when it is all there is.
+  const late = Number(first.slice(8)) > 7
+  const usable = late && complete.length > 1 ? complete.slice(1) : complete
+  const months = usable.slice(-maxMonths)
+  const average = (list: Entry[], divisor: number) => {
+    const t = new Map<string, number>()
+    for (const e of list) t.set(e.categoryId ?? '', (t.get(e.categoryId ?? '') ?? 0) + e.amount)
+    return [...t].map(([id, v]) => ({ id, average: v / divisor })).sort((a, b) => b.average - a.average)
+  }
+  if (!months.length) {
+    // Never scale up from less than a week of data.
+    const categories = average(mine, Math.max(monthSpan(first, now), 0.25))
+    return { months: [monthOf(now)], categories, monthly: sum(categories.map((c) => c.average)), spread: 0, rough: true }
+  }
+  const used = mine.filter((e) => months.includes(monthOf(e.date)))
+  const totals = months.map((m) => sum(used.filter((e) => monthOf(e.date) === m).map((e) => e.amount)))
+  const mean = sum(totals) / totals.length
+  const spread = totals.length > 1 ? Math.sqrt(sum(totals.map((t) => (t - mean) ** 2)) / (totals.length - 1)) : 0
+  return { months, categories: average(used, months.length), monthly: mean, spread, rough: false }
+}
+
+/** The day the balance runs out at the given monthly pace, or null if it does not. */
+export const runsOut = (cash: number, monthly: number, now = today()) => {
+  if (monthly <= 0) return null
+  if (cash <= 0) return now
+  const months = cash / monthly
+  if (months > 120) return null
+  const whole = Math.floor(months)
+  return addDays(addMonths(now, whole), Math.floor((months - whole) * 30.44))
+}
+
+const Z = { none: 0, likely: 0.84, safe: 1.65 }
+
+/** How much the study pocket needs for the planned dates, and how much of it is missing. */
+export const forecast = (d: Data, now = today()) => {
+  const p = pace(d, 'study', now)
+  const { start, end, overrides, oneOffs, safety } = d.plan
+  const from = start > now ? start : now
+  const months = monthSpan(from, end)
+  const ids = new Set([...p.categories.map((c) => c.id), ...Object.keys(overrides)])
+  const lines = [...ids]
+    .filter((id) => id === '' || d.categories.some((c) => c.id === id && c.pocket === 'study' && !c.oneOff))
+    .map((id) => {
+      const average = p.categories.find((c) => c.id === id)?.average ?? 0
+      const monthly = overrides[id] ?? average
+      return { id, average, monthly, total: monthly * months }
+    })
+    .sort((a, b) => b.average - a.average)
+  const monthly = sum(lines.map((l) => l.monthly))
+  const everyday = monthly * months
+  const oneOffTotal = sum(oneOffs.map((o) => o.amount))
+  // Spread of a sum of `months` future months, plus the uncertainty of the average itself.
+  const n = Math.max(p.months.length, 1)
+  const cushion = Z[safety] * p.spread * Math.sqrt(months + (months * months) / n)
+  const need = everyday + oneOffTotal + cushion
+  const cash = balance(d, 'study', now)
+  const gap = start > now ? monthSpan(addDays(now, 1), addDays(start, -1)) * p.monthly : 0
+  const available = cash - gap
+  return { pace: p, from, end, months, lines, monthly, everyday, oneOffTotal, cushion, need, cash, gap, available, ask: Math.max(0, need - available), left: Math.max(0, available - need) }
+}
+
+/** Average personal flows over the pace months, for a simple projection. */
+export const personalOutlook = (d: Data, now = today()) => {
+  const spending = pace(d, 'personal', now)
+  const first = d.entries.filter((e) => e.pocket === 'personal' && e.kind !== 'adjust').map((e) => e.date).sort()[0]
+  if (!first) return null
+  const complete = monthsIn({ start: first, end: now }).filter((m) => monthEnd(m) <= now).slice(-6)
+  const months = complete.length ? complete : [monthOf(now)]
+  const rows = months.map((m) => summarize(d, 'personal', { start: m + '-01', end: monthEnd(m) }))
+  const avg = (k: keyof Summary) => sum(rows.map((r) => r[k])) / rows.length
+  const income = avg('income'), spent = avg('spent'), invested = avg('invested')
+  return { months, income, spent, invested, net: income - spent - invested, cash: balance(d, 'personal', now), rough: !complete.length || spending.rough }
+}
+
+export const holdingState = (d: Data, h: Holding) => {
+  const moves = d.entries.filter((e) => e.holdingId === h.id && (e.kind === 'invest' || e.kind === 'divest'))
+  const signed = (e: Entry) => (e.kind === 'invest' ? e.amount : -e.amount)
+  const contributed = (h.prior ?? 0) + sum(moves.map(signed))
+  const last = [...h.values].sort((a, b) => (a.date + a.at < b.date + b.at ? -1 : 1)).at(-1)
+  if (!last) return { contributed, value: contributed, updated: undefined }
+  const since = moves.filter((e) => e.date > last.date || (e.date === last.date && e.createdAt > last.at))
+  return { contributed, value: last.value + sum(since.map(signed)), updated: last.date }
+}
+
+/** Entries logged at least three times with the same amount: offered as one-tap shortcuts. */
+export const frequent = (d: Data, p: Pocket, limit = 5) => {
+  const seen = new Map<string, { entry: Entry; count: number }>()
+  for (const e of d.entries.filter((x) => x.pocket === p && x.kind === 'expense').slice(-300)) {
+    const key = [e.categoryId, e.note?.trim().toLowerCase() ?? '', e.amount].join('|')
+    const s = seen.get(key)
+    seen.set(key, { entry: e, count: (s?.count ?? 0) + 1 })
+  }
+  // Recurring items have their own reminders.
+  const recurring = new Set(d.recurring.map((r) => `${r.categoryId}|${r.amount}`))
+  return [...seen.values()].filter((s) => s.count >= 3 && !recurring.has(`${s.entry.categoryId}|${s.entry.amount}`))
+    .sort((a, b) => b.count - a.count).slice(0, limit).map((s) => s.entry)
+}
+
+export const due = (d: Data, now = today()) => d.recurring.filter((r) => r.next <= now).sort((a, b) => (a.next < b.next ? -1 : 1))
