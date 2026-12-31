@@ -16,6 +16,10 @@ const modes: [RepeatMode, string, string][] = [
   ['paused', 'Paused', 'Nothing happens until you turn it on again. Missed dates are left out.'],
 ]
 const change = (id: string, fn: (r: Recurring) => Recurring) => update((d) => ({ ...d, recurring: d.recurring.map((r) => (r.id === id ? fn(r) : r)) }))
+const remove = (r: Recurring, name: string, notify: ScreenProps['notify']) => {
+  update((d) => ({ ...d, recurring: d.recurring.filter((x) => x.id !== r.id) }))
+  notify(`${name} deleted`, () => update((d) => ({ ...d, recurring: [...d.recurring, r] })))
+}
 
 export const Repeating = ({ data, notify }: ScreenProps) => {
   const [editing, setEditing] = useState<Recurring | 'new' | null>(null)
@@ -30,11 +34,12 @@ export const Repeating = ({ data, notify }: ScreenProps) => {
         <div className="section-head"><h2>{pocketName[p]}</h2>{out > 0 && <span className="hint">About <Money cents={Math.round(out)} /> out each month</span>}</div>
         <ul className="rows">{list.map((r) => <li key={r.id} className="repeat" data-paused={!!r.paused || undefined}>
           <button className="entry" onClick={() => setEditing(r)}><i className="pin" /><span><strong>{repeatName(data, r)}</strong><small>{r.paused ? `Paused, was ${every(r.everyMonths)}` : `${r.kind === 'income' ? 'Income, ' : r.kind === 'invest' ? 'Investment, ' : ''}${every(r.everyMonths)}, next ${showDate(r.next)}`}</small></span><Money cents={r.kind === 'income' ? r.amount : -r.amount} sign /></button>
-          <select aria-label={`How to log ${repeatName(data, r)}`} value={repeatMode(r)} onChange={(e) => change(r.id, (x) => setRepeatMode(x, e.target.value as RepeatMode))}>{modes.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
+          <div className="repeat-tools"><select aria-label={`How to log ${repeatName(data, r)}`} value={repeatMode(r)} onChange={(e) => change(r.id, (x) => setRepeatMode(x, e.target.value as RepeatMode))}>{modes.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
+            <button className="danger" aria-label={`Delete ${repeatName(data, r)}`} onClick={() => remove(r, repeatName(data, r), notify)}>Delete</button></div>
         </li>)}</ul>
       </section>
     })}
-    {data.recurring.length > 0 && <p className="hint">Open one to change its amount, date or category. Entries that were already added stay as they are.</p>}
+    {data.recurring.length > 0 && <p className="hint">Open one to change its amount, date or category. Changing or deleting one leaves the entries it already added.</p>}
     {editing && <RepeatDialog data={data} item={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} notify={notify} />}
   </>
 }
@@ -86,9 +91,8 @@ const RepeatDialog = ({ data, item, onClose, notify }: { data: Data; item?: Recu
       <p className="error" role="alert">{error}</p>
       <footer>
         {item && <button type="button" className="danger" onClick={() => {
-          update((d) => ({ ...d, recurring: d.recurring.filter((x) => x.id !== item.id) }))
-          notify('Removed. Past entries stay.', () => update((d) => ({ ...d, recurring: [...d.recurring, item] }))); onClose()
-        }}>Remove</button>}
+          remove(item, repeatName(data, item), notify); onClose()
+        }}>Delete</button>}
         <button className="primary">Save</button>
       </footer>
     </form>
