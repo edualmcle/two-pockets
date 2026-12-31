@@ -35,7 +35,7 @@ npm ci
 npm run mac-app
 ```
 
-Then double-click **Two Pockets** in the folder. The first time, macOS asks to let it use the folder. It opens in your browser, but the data is kept in `data/two-pockets.json`, with daily copies for 30 days in `data/backups`. The `data` folder is never uploaded with the code.
+Then double-click **Two Pockets** in the folder. The first time, macOS asks to let it use the folder. It stays in the Dock while it runs; click it there to open the page again, or quit it to stop. It opens in your browser, but the data is kept in `data/two-pockets.json`, with daily copies for 30 days in `data/backups`. The `data` folder is never uploaded with the code.
 
 For syncing, the Mac version uses the [GitHub CLI](https://cli.github.com) sign-in (`gh auth login`) and needs a file `data/config.json`:
 
