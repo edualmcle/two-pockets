@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Data } from './types'
-import { eraseDevice, onMac, setData, useData, useSaveFailed, useSync, validate } from './store'
+import { eraseDevice, onMac, setData, update, useData, useSaveFailed, useSync, validate } from './store'
 import { ConnectForm, SyncLine } from './Sync'
+import { logDue } from './calc'
 import { emptyData } from './defaults'
 import { sampleData } from './sample'
 import { Icon } from './ui'
@@ -13,16 +14,17 @@ import { Insights } from './screens/Insights'
 import { PlanScreen } from './screens/Plan'
 import { Invest } from './screens/Invest'
 import { Settings } from './screens/Settings'
+import { Repeating, repeatName } from './screens/Repeating'
 import { ReportDialog } from './screens/Report'
 
 const tabs = [['home', 'Home', 'home'], ['activity', 'Activity', 'list'], ['insights', 'Insights', 'chart'], ['plan', 'Plan', 'plan'], ['invest', 'Invest', 'invest']] as const
-type Tab = (typeof tabs)[number][0] | 'settings'
+type Tab = (typeof tabs)[number][0] | 'settings' | 'repeating'
 
 export interface ScreenProps { data: Data; add: (seed: EntrySeed) => void; report: () => void; go: (t: string) => void; notify: (m: string, undo?: () => void) => void }
 
 const readHash = (): Tab => {
   const h = location.hash.slice(1)
-  return h === 'settings' || tabs.some(([t]) => t === h) ? (h as Tab) : 'home'
+  return h === 'settings' || h === 'repeating' || tabs.some(([t]) => t === h) ? (h as Tab) : 'home'
 }
 
 export const readBackup = async (file: File) => validate(JSON.parse(await file.text().catch(() => '')))
@@ -53,6 +55,25 @@ export const App = () => {
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', checkAllLinks) }
   }, [])
 
+  // Adds automatic entries. With syncing on, only right after a sync: another device may have added, changed or stopped them.
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    const again = () => setTick((n) => n + 1)
+    const t = setInterval(again, 60e3)
+    document.addEventListener('visibilitychange', again)
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', again) }
+  }, [])
+  useEffect(() => {
+    if (!data || document.hidden || !(sync.state === 'off' || (sync.state === 'ok' && Date.now() - (sync.at ?? 0) < 60e3))) return
+    const next = logDue(data)
+    if (next === data) return
+    const had = new Set(data.entries.map((e) => e.id)), added = next.entries.filter((e) => !had.has(e.id))
+    setData(next)
+    if (!added.length) return
+    const names = [...new Set(added.map((e) => repeatName(data, data.recurring.find((r) => e.id === `${r.id}-${e.date}`)!)))]
+    notify(names.length > 2 ? `${added.length} repeating entries added` : `Added: ${names.join(', ')}`, () => { const ids = new Set(added.map((e) => e.id)); update((d) => ({ ...d, entries: d.entries.filter((e) => !ids.has(e.id)) })) })
+  }, [data, sync, tick, notify])
+
   if (!data) return <Welcome />
   const props: ScreenProps = { data, add: setSeed, report: () => setReporting(true), go, notify }
   const nav = tabs.map(([id, label, icon]) => <a key={id} href={`#${id}`} aria-current={tab === id ? 'page' : undefined}><Icon name={icon} /><span>{label}</span></a>)
@@ -76,6 +97,7 @@ export const App = () => {
         {tab === 'insights' && <Insights {...props} />}
         {tab === 'plan' && <PlanScreen {...props} />}
         {tab === 'invest' && <Invest {...props} />}
+        {tab === 'repeating' && <Repeating {...props} />}
         {tab === 'settings' && <Settings {...props} />}
       </main>
       <nav className="bottom" aria-label="Main">{nav}</nav>

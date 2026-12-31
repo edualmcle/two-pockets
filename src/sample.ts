@@ -38,7 +38,7 @@ export const sampleData = (): Data => {
   const next = addMonths(monthOf(now) + '-01', 1)
   d.recurring = [
     { id: uid(), pocket: 'personal', kind: 'invest', amount: 6000, holdingId: 'fund', day: 9, everyMonths: 1, next: addDays(next, 8) },
-    { id: uid(), pocket: 'study', kind: 'expense', amount: 68000, categoryId: 's-rent', day: 1, everyMonths: 1, next },
+    { id: uid(), pocket: 'study', kind: 'expense', amount: 68000, categoryId: 's-rent', day: 1, everyMonths: 1, next, auto: true },
     { id: uid(), pocket: 'personal', kind: 'expense', amount: 1200, categoryId: 'p-subs', note: 'Music', day: 3, everyMonths: 1, next: addDays(next, 2) },
   ]
   d.settings.name = 'Alex'

@@ -50,6 +50,9 @@ export interface Recurring {
   day: number
   everyMonths: number
   next: string
+  /** Added on its date without asking. Otherwise the app reminds. */
+  auto?: boolean
+  paused?: boolean
   u?: string
 }
 

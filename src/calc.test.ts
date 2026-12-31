@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Data, Entry } from './types'
 import { emptyData } from './defaults'
-import { balance, forecast, groupHoldings, holdingHistory, holdingState, pace, runsOut, summarize } from './calc'
+import { balance, forecast, groupHoldings, holdingHistory, holdingState, logDue, logOnce, due, monthlyInto, pace, setRepeatMode, runsOut, summarize } from './calc'
 import { addMonths, monthSpan } from './dates'
 import { amount, parseAmount } from './money'
 
@@ -104,4 +104,29 @@ it('keeps investments apart and follows them over time', () => {
   expect(groupHoldings(d, 'name').map((g) => g.value)).toEqual([17500, 700])
   expect(groupHoldings(d, 'place')).toMatchObject([{ value: 18200 }])
   expect(groupHoldings(d, 'type').map((g) => g.label)).toEqual(['Managed fund', 'Index fund or ETF'])
+})
+
+describe('repeating entries', () => {
+  const rent = { id: 'r', pocket: 'study' as const, kind: 'expense' as const, amount: 70000, day: 31, everyMonths: 1, next: '2030-01-31', auto: true }
+  it('adds every missed date once and keeps the day of the month', () => {
+    const d = logDue(make([], { recurring: [rent] }), '2030-03-31')
+    expect(d.entries.map((x) => x.date)).toEqual(['2030-01-31', '2030-02-28', '2030-03-31'])
+    expect(d.recurring[0].next).toBe('2030-04-30')
+    expect(logDue(d, '2030-03-31')).toBe(d)
+  })
+  it('does nothing before the date, when paused, or when it should ask', () => {
+    for (const [r, day] of [[rent, '2030-01-30'], [{ ...rent, paused: true }, '2030-03-31'], [{ ...rent, auto: undefined }, '2030-03-31']] as const) {
+      const d = make([], { recurring: [r] })
+      expect(logDue(d, day)).toBe(d)
+    }
+    expect(due(make([], { recurring: [{ ...rent, auto: undefined }, { ...rent, id: 'p', auto: undefined, paused: true }, rent] }), '2030-03-31').length).toBe(1)
+  })
+  it('never adds the same date twice, for example after another device did', () => {
+    const d = make([], { recurring: [rent] }), once = logOnce(d, 'r')
+    expect(logOnce({ ...once, recurring: d.recurring }, 'r').entries.length).toBe(1)
+  })
+  it('leaves out dates that passed during a pause', () => {
+    expect(setRepeatMode({ ...rent, paused: true }, 'auto', '2030-03-05')).toMatchObject({ next: '2030-03-31', auto: true, paused: undefined })
+    expect(monthlyInto(make([], { recurring: [{ ...rent, kind: 'invest', holdingId: 'h', paused: true }] }), { id: 'h', name: 'x', values: [] })).toBe(0)
+  })
 })

@@ -1,4 +1,4 @@
-import type { Data, Entry, Holding, HoldingType, Pocket, Range } from './types'
+import type { Data, Entry, Holding, HoldingType, Pocket, Range, Recurring } from './types'
 import { addDays, addMonths, monthEnd, monthOf, monthSpan, monthsIn, today } from './dates'
 
 export const other = (p: Pocket): Pocket => (p === 'study' ? 'personal' : 'study')
@@ -190,7 +190,7 @@ export const holdingHistory = (d: Data, h: Holding, now = today()) => {
 }
 
 /** Repeating contributions, per month. */
-export const monthlyInto = (d: Data, h: Holding) => sum(d.recurring.filter((r) => r.holdingId === h.id && r.kind === 'invest').map((r) => r.amount / r.everyMonths))
+export const monthlyInto = (d: Data, h: Holding) => sum(d.recurring.filter((r) => r.holdingId === h.id && r.kind === 'invest' && !r.paused).map((r) => r.amount / r.everyMonths))
 
 export const groupHoldings = (d: Data, by: 'name' | 'type' | 'place') => {
   const groups = new Map<string, { key: string; label: string; value: number }>()
@@ -219,4 +219,37 @@ export const frequent = (d: Data, p: Pocket, limit = 5) => {
     .sort((a, b) => b.count - a.count).slice(0, limit).map((s) => s.entry)
 }
 
-export const due = (d: Data, now = today()) => d.recurring.filter((r) => r.next <= now).sort((a, b) => (a.next < b.next ? -1 : 1))
+/** Repeating entries waiting for the user. Automatic ones are added by `logDue`, unless `all` is set. */
+export const due = (d: Data, now = today(), all = false) => d.recurring.filter((r) => r.next <= now && !r.paused && (all || !r.auto)).sort((a, b) => (a.next < b.next ? -1 : 1))
+
+export type RepeatMode = 'auto' | 'ask' | 'paused'
+export const repeatMode = (r: Recurring): RepeatMode => (r.paused ? 'paused' : r.auto ? 'auto' : 'ask')
+/** Moves the next date to the first one that is not before `from`. */
+export const nextFrom = (r: Recurring, from: string): Recurring => {
+  let next = r.next
+  while (next < from) next = addMonths(next, r.everyMonths, r.day)
+  return next === r.next ? r : { ...r, next }
+}
+export const setRepeatMode = (r: Recurring, mode: RepeatMode, now = today()): Recurring => ({
+  // Dates that passed during a pause were left out on purpose.
+  ...(r.paused && mode !== 'paused' ? nextFrom(r, now) : r), auto: mode === 'auto' || undefined, paused: mode === 'paused' || undefined,
+})
+
+/** Adds one occurrence and moves on. The id comes from the date, so two devices can never add it twice. */
+export const logOnce = (d: Data, id: string, at = new Date().toISOString()): Data => {
+  const r = d.recurring.find((x) => x.id === id)
+  if (!r) return d
+  const entry: Entry = { id: `${r.id}-${r.next}`, date: r.next, pocket: r.pocket, kind: r.kind, amount: r.amount, categoryId: r.categoryId, holdingId: r.holdingId, note: r.note, createdAt: at }
+  return {
+    ...d,
+    entries: d.entries.some((e) => e.id === entry.id) ? d.entries : [...d.entries, entry],
+    recurring: d.recurring.map((x) => (x === r ? { ...r, next: addMonths(r.next, r.everyMonths, r.day) } : x)),
+  }
+}
+/** Adds everything automatic that is due, including dates missed while the app was closed. */
+export const logDue = (d: Data, now = today()): Data => {
+  let out = d
+  for (const { id } of d.recurring.filter((r) => r.auto && !r.paused))
+    while (out.recurring.find((r) => r.id === id)!.next <= now) out = logOnce(out, id)
+  return out
+}

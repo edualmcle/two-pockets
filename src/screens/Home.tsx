@@ -1,18 +1,23 @@
 import { useState } from 'react'
 import type { Data, Pocket, Recurring } from '../types'
 import type { ScreenProps } from '../App'
-import { balance, due, pace, personalOutlook, runsOut } from '../calc'
+import { balance, due, logOnce, pace, personalOutlook, runsOut } from '../calc'
 import { addDays, addMonths, daysBetween, monthOf, showDate, showDay, today } from '../dates'
 import { uid } from '../defaults'
 import { amount, parseAmount } from '../money'
-import { update } from '../store'
+import { update, useSync } from '../store'
 import { Dialog, Field, Icon, Money, currentCycle, pocketName } from '../ui'
 import { SyncLine } from '../Sync'
 import { EntryRow } from './Activity'
+import { repeatName } from './Repeating'
 
 export const Home = ({ data, add, report, notify, go }: ScreenProps) => {
   const [checking, setChecking] = useState<Pocket | null>(null)
-  const items = due(data)
+  const sync = useSync().state
+  // Automatic entries wait for syncing. Without a connection they can still be added by hand.
+  const items = due(data, today(), sync === 'offline' || sync === 'error')
+  const active = data.recurring.filter((r) => !r.paused)
+  const next = active.map((r) => r.next).sort()[0]
   const recent = [...data.entries].sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : a.date < b.date ? 1 : -1)).slice(0, 6)
   return (
     <>
@@ -25,6 +30,7 @@ export const Home = ({ data, add, report, notify, go }: ScreenProps) => {
         <h2>Due now</h2>
         <ul className="rows">{items.map((r) => <DueRow key={r.id} data={data} item={r} notify={notify} />)}</ul>
       </section>}
+      <a className="repeat-link" href="#repeating"><span><strong>Repeating entries</strong><small>{active.length ? `${active.length} active, next on ${showDate(next)}` : 'Rent, phone, subscriptions: let the app add them for you'}</small></span><span aria-hidden="true">Manage</span></a>
       <section>
         <div className="section-head"><h2>Latest entries</h2>{recent.length > 0 && <button className="link" onClick={() => go('activity')}>See all</button>}</div>
         {recent.length ? <ul className="rows">{recent.map((e) => <EntryRow key={e.id} data={data} entry={e} onOpen={() => add(e)} showDate />)}</ul>
@@ -76,7 +82,7 @@ const Runway = ({ data, end }: { data: Data; end: string }) => {
 }
 
 const DueRow = ({ data, item, notify }: { data: Data; item: Recurring; notify: (m: string) => void }) => {
-  const name = item.note || data.categories.find((c) => c.id === item.categoryId)?.name || data.holdings.find((h) => h.id === item.holdingId)?.name || 'Recurring'
+  const name = repeatName(data, item)
   const advance = (d: Data) => d.recurring.map((r) => (r.id === item.id ? { ...r, next: addMonths(r.next, r.everyMonths, r.day) } : r))
   return (
     <li className="due" data-pocket={item.pocket}>
@@ -84,7 +90,7 @@ const DueRow = ({ data, item, notify }: { data: Data; item: Recurring; notify: (
       <Money cents={item.amount} />
       <button onClick={() => { update((d) => ({ ...d, recurring: advance(d) })); notify(`${name} skipped this time`) }}>Skip</button>
       <button className="primary" onClick={() => {
-        update((d) => ({ ...d, recurring: advance(d), entries: [...d.entries, { id: `${item.id}-${item.next}`, date: item.next, pocket: item.pocket, kind: item.kind, amount: item.amount, categoryId: item.categoryId, holdingId: item.holdingId, note: item.note, createdAt: new Date().toISOString() }] }))
+        update((d) => logOnce(d, item.id))
         notify(`${name} logged`)
       }}>Log it</button>
     </li>

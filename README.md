@@ -10,7 +10,8 @@ A money tracker for students who live on two kinds of money: what the family sen
 - **Report**: a PDF in English or Spanish to send home. Personal money is left out unless you include it
 - **Invest**: each fund, account or share separately, with where it is held, what is inside it and how it has developed
 - **Follow a link**: give an investment the web page or factsheet of its fund, and the app reads the price and works out what your money is worth. By hand works too
-- Repeating entries, balance checks against the bank, CSV export
+- **Repeating entries** such as rent: added automatically, as a reminder, or paused
+- balance checks against the bank, CSV export
 - Works offline and can be added to a phone's home screen
 
 ## Your data

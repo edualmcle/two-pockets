@@ -6,14 +6,13 @@ import { SyncSection } from '../Sync'
 import { uid } from '../defaults'
 import { showDate, today } from '../dates'
 import { backup, csv } from '../download'
-import { Field, Icon, Money, nextCycleDates, pocketName } from '../ui'
+import { Field, Icon, nextCycleDates, pocketName } from '../ui'
 
-export const Settings = ({ data, notify }: ScreenProps) => {
+export const Settings = ({ data, notify, go }: ScreenProps) => {
   const [error, setError] = useState('')
   const synced = useSync().state !== 'off'
   const settings = (s: Partial<Data['settings']>) => update((d) => ({ ...d, settings: { ...d.settings, ...s } }))
   const cycle = (id: string, p: object) => update((d) => ({ ...d, cycles: d.cycles.map((c) => (c.id === id ? { ...c, ...p } : c)) }))
-  const every = (n: number) => (n === 1 ? 'every month' : n === 12 ? 'every year' : `every ${n} months`)
   return (
     <>
       <header className="page-head"><h1>Settings</h1></header>
@@ -28,9 +27,8 @@ export const Settings = ({ data, notify }: ScreenProps) => {
         <button onClick={() => update((d) => ({ ...d, cycles: [...d.cycles, { id: uid(), name: `Cycle ${d.cycles.length + 1}`, ...nextCycleDates(d) }] }))}>Add a cycle</button>
       </section>
       <section><h2>Repeating entries</h2>
-        {data.recurring.length ? <ul className="rows">{data.recurring.map((r) => <li key={r.id} className="due" data-pocket={r.pocket}><i className="pin" /><div><strong>{r.note || data.categories.find((c) => c.id === r.categoryId)?.name || data.holdings.find((h) => h.id === r.holdingId)?.name}</strong><small>{pocketName[r.pocket]}, {every(r.everyMonths)}, next {showDate(r.next)}</small></div><Money cents={r.amount} />
-          <button onClick={() => update((d) => ({ ...d, recurring: d.recurring.filter((x) => x.id !== r.id) }))}>Stop</button></li>)}</ul>
-          : <p className="hint">Rent, phone, subscriptions: choose “Repeats” when you add an entry, and the app reminds you each time it is due.</p>}
+        <p className="hint">Rent, phone, subscriptions and other things that come back. {data.recurring.length ? `You have ${data.recurring.length}.` : ''}</p>
+        <button onClick={() => go('repeating')}>Manage repeating entries</button>
       </section>
       <div className="split">{(['study', 'personal'] as const).map((p) => <Categories key={p} data={data} pocket={p} />)}</div>
       <section><h2>About you</h2>

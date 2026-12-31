@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import type { Data, Entry, Kind, Pocket } from './types'
-import { addMonths, today } from './dates'
+import { addDays, addMonths, today } from './dates'
 import { amount, parseAmount } from './money'
 import { uid } from './defaults'
-import { frequent, other } from './calc'
+import { frequent, nextFrom, other } from './calc'
 import { update } from './store'
 import { Dialog, Field, PocketTabs, Segmented, pocketName } from './ui'
 
@@ -20,6 +20,7 @@ export const EntryDialog = ({ data, seed, onClose, notify }: { data: Data; seed:
   const [note, setNote] = useState(seed.note ?? '')
   const [date, setDate] = useState(seed.date ?? today())
   const [repeat, setRepeat] = useState(0)
+  const [auto, setAuto] = useState(true)
   const [error, setError] = useState('')
   const [count, setCount] = useState(0)
 
@@ -58,7 +59,7 @@ export const EntryDialog = ({ data, seed, onClose, notify }: { data: Data; seed:
       ...d, holdings,
       entries: editing ? d.entries.map((e) => (e.id === entry.id ? entry : e)) : [...d.entries, entry],
       recurring: repeat && kind !== 'transfer' && kind !== 'adjust' && kind !== 'divest'
-        ? [...d.recurring, { id: uid(), pocket, kind, amount: cents, categoryId: entry.categoryId, holdingId: hid, note: entry.note, day: Number(date.slice(8)), everyMonths: repeat, next: addMonths(date, repeat) }]
+        ? [...d.recurring, nextFrom({ id: uid(), auto: auto || undefined, pocket, kind, amount: cents, categoryId: entry.categoryId, holdingId: hid, note: entry.note, day: Number(date.slice(8)), everyMonths: repeat, next: addMonths(date, repeat) }, addDays(today(), 1))]
         : d.recurring,
     }))
     if (!again) { notify(editing ? 'Entry updated' : 'Entry saved'); return onClose() }
@@ -90,6 +91,7 @@ export const EntryDialog = ({ data, seed, onClose, notify }: { data: Data; seed:
           <Field label="Date"><input type="date" required value={date} onChange={(e) => e.target.value && setDate(e.target.value)} /></Field>
         </div>
         {!editing && ['expense', 'income', 'invest'].includes(kind) && <Field label="Repeats"><select value={repeat} onChange={(e) => setRepeat(Number(e.target.value))}><option value={0}>Just this once</option><option value={1}>Every month</option><option value={3}>Every 3 months</option><option value={6}>Every 6 months</option><option value={12}>Every year</option></select></Field>}
+        {repeat > 0 && <label className="check"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />Add it automatically each time</label>}
         <p className="error" role="alert">{error}</p>
         <footer>
           {editing && <button type="button" className="danger" onClick={() => { update((d) => ({ ...d, entries: d.entries.filter((e) => e.id !== editing.id) })); notify('Entry deleted', () => update((d) => ({ ...d, entries: [...d.entries, editing] }))); onClose() }}>Delete</button>}
