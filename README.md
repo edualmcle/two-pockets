@@ -13,7 +13,37 @@ A money tracker for students who live on two kinds of money: what the family sen
 
 ## Your data
 
-There is no account and no server. Everything is kept in your browser's storage on your device, so download a backup from Settings now and then. Load that file on another device to move there.
+There is no account with this app and no server of its own. Data stays in your browser, or in a file if you run it on your Mac. Syncing is optional and uses a private GitHub repository that belongs to you.
+
+## Syncing
+
+1. Create a **private** GitHub repository, for example `two-pockets-data`. The app refuses public ones.
+2. In the app, open Settings, "Sync between devices", and follow the steps. You create an access key that can only open that repository and paste it once on each device.
+
+Entries are merged one by one. If the same entry was edited on two devices, the newer edit wins, and an edit beats a deletion. Every sync is a commit, so the repository also keeps the full history. The data is not encrypted beyond what GitHub does. The key is kept in the browser's storage, so do not connect on shared computers.
+
+On an iPhone, add the page to the home screen first and connect from there: the home screen app has its own storage, separate from Safari.
+
+## Running it on a Mac
+
+Needs [Node.js](https://nodejs.org) 22 or newer.
+
+```
+git clone https://github.com/edualmcle/two-pockets.git
+cd two-pockets
+npm ci
+npm run mac-app
+```
+
+Then double-click **Two Pockets** in the folder. The first time, macOS asks to let it use the folder. It opens in your browser, but the data is kept in `data/two-pockets.json`, with daily copies for 30 days in `data/backups`. The `data` folder is never uploaded with the code.
+
+For syncing, the Mac version uses the [GitHub CLI](https://cli.github.com) sign-in (`gh auth login`) and needs a file `data/config.json`:
+
+```
+{ "repo": "your-name/two-pockets-data" }
+```
+
+To get a newer version, run `npm run update` in the folder and open the app again.
 
 ## Development
 
@@ -24,4 +54,4 @@ npm test
 npm run build
 ```
 
-React, TypeScript and Vite. The calculations are in `src/calc.ts`, with tests in `src/calc.test.ts`. Pushing to `main` deploys to GitHub Pages.
+React, TypeScript and Vite. The calculations are in `src/calc.ts`, and syncing in `src/merge.ts` and `src/engine.ts`, both with tests. `server/server.mjs` is the small local server for the Mac version. Pushing to `main` deploys to GitHub Pages.

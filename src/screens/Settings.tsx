@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { Data, Pocket } from '../types'
 import { readBackup, type ScreenProps } from '../App'
-import { setData, update } from '../store'
+import { eraseDevice, onMac, setData, update, useSync } from '../store'
+import { SyncSection } from '../Sync'
 import { uid } from '../defaults'
 import { showDate, today } from '../dates'
 import { backup, csv } from '../download'
@@ -9,12 +10,14 @@ import { Field, Icon, Money, nextCycleDates, pocketName } from '../ui'
 
 export const Settings = ({ data, notify }: ScreenProps) => {
   const [error, setError] = useState('')
+  const synced = useSync().state !== 'off'
   const settings = (s: Partial<Data['settings']>) => update((d) => ({ ...d, settings: { ...d.settings, ...s } }))
   const cycle = (id: string, p: object) => update((d) => ({ ...d, cycles: d.cycles.map((c) => (c.id === id ? { ...c, ...p } : c)) }))
   const every = (n: number) => (n === 1 ? 'every month' : n === 12 ? 'every year' : `every ${n} months`)
   return (
     <>
       <header className="page-head"><h1>Settings</h1></header>
+      <SyncSection />
       <section><h2>Cycles</h2>
         <p className="hint">A cycle is any stretch of time you want to look at: a semester, a summer, an exchange. Entries fall into it by date, so you can change the dates whenever you like.</p>
         <ul className="edit-rows cycles">{data.cycles.map((c) => <li key={c.id}>
@@ -37,7 +40,7 @@ export const Settings = ({ data, notify }: ScreenProps) => {
         </div>
       </section>
       <section><h2>Your data</h2>
-        <p className="hint">Everything is stored in this browser on this device. Clearing the browser’s data deletes it, so download a backup regularly. To move to another device, load the backup there. {data.settings.lastBackup ? `Last backup: ${showDate(data.settings.lastBackup)}.` : 'No backup yet.'}</p>
+        <p className="hint">{onMac() ? 'Everything is stored in the data folder next to the app on this Mac, with a daily copy for the last 30 days.' : synced ? 'This browser keeps a copy, and the full data is in your private repository.' : 'Everything is stored in this browser on this device. Clearing the browser’s data deletes it, so download a backup regularly or turn on syncing.'} {data.settings.lastBackup ? `Last backup: ${showDate(data.settings.lastBackup)}.` : 'No backup yet.'}</p>
         <div className="buttons">
           <button className="primary" onClick={() => { backup(data); settings({ lastBackup: today() }) }}>Download backup</button>
           <label className="button">Load backup<input type="file" accept=".json,application/json" className="visually-hidden" onChange={async (e) => {
@@ -45,13 +48,13 @@ export const Settings = ({ data, notify }: ScreenProps) => {
             if (!f) return
             try {
               const next = await readBackup(f)
-              if (confirm(`Replace what is in the app now (${data.entries.length} entries) with this backup (${next.entries.length} entries)?`)) { setData(next); notify('Backup loaded') }
+              if (confirm(`Replace what is in the app now (${data.entries.length} entries) with this backup (${next.entries.length} entries)?${synced ? ' This also changes your other devices.' : ''}`)) { setData(next); notify('Backup loaded') }
               setError('')
             } catch (x) { setError(x instanceof SyntaxError ? 'This file is not a Two Pockets backup.' : (x as Error).message) }
             input.value = ''
           }} /></label>
           <button onClick={() => csv(data)}>Export to spreadsheet (CSV)</button>
-          <button className="danger" onClick={() => { if (confirm('Delete everything in this app on this device? This cannot be undone unless you have a backup.')) setData(null) }}>Delete everything</button>
+          {!(onMac() && synced) && <button className="danger" onClick={() => { if (confirm(synced ? 'Remove your data from this browser and stop syncing here? The copy in your private repository stays.' : 'Delete everything in this app on this device? This cannot be undone unless you have a backup.')) eraseDevice() }}>{synced ? 'Remove from this browser' : 'Delete everything'}</button>}
         </div>
         <p className="error" role="alert">{error}</p>
       </section>

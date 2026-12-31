@@ -1,13 +1,16 @@
 {
   "name": "two-pockets",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "test": "vitest run",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "mac-app": "npm run build && node server/make-app.mjs",
+    "start": "node server/server.mjs",
+    "update": "git pull --ff-only && npm ci && npm run mac-app && node server/quit.mjs"
   },
   "dependencies": {
     "@fontsource-variable/figtree": "^6.0.1",

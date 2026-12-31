@@ -7,6 +7,7 @@ import { uid } from '../defaults'
 import { amount, parseAmount } from '../money'
 import { update } from '../store'
 import { Dialog, Field, Icon, Money, currentCycle, pocketName } from '../ui'
+import { SyncLine } from '../Sync'
 import { EntryRow } from './Activity'
 
 export const Home = ({ data, add, report, notify, go }: ScreenProps) => {
@@ -16,6 +17,7 @@ export const Home = ({ data, add, report, notify, go }: ScreenProps) => {
   return (
     <>
       <header className="page-head"><h1>{data.settings.name ? `Hi, ${data.settings.name}` : 'Your money'}</h1><button onClick={report}><Icon name="share" size={18} />Report</button></header>
+      <div className="home-sync"><SyncLine /></div>
       <div className="pockets">
         {(['study', 'personal'] as const).map((p) => <PocketCard key={p} data={data} pocket={p} add={() => add({ pocket: p })} check={() => setChecking(p)} />)}
       </div>
@@ -82,7 +84,7 @@ const DueRow = ({ data, item, notify }: { data: Data; item: Recurring; notify: (
       <Money cents={item.amount} />
       <button onClick={() => { update((d) => ({ ...d, recurring: advance(d) })); notify(`${name} skipped this time`) }}>Skip</button>
       <button className="primary" onClick={() => {
-        update((d) => ({ ...d, recurring: advance(d), entries: [...d.entries, { id: uid(), date: item.next, pocket: item.pocket, kind: item.kind, amount: item.amount, categoryId: item.categoryId, holdingId: item.holdingId, note: item.note, createdAt: new Date().toISOString() }] }))
+        update((d) => ({ ...d, recurring: advance(d), entries: [...d.entries, { id: `${item.id}-${item.next}`, date: item.next, pocket: item.pocket, kind: item.kind, amount: item.amount, categoryId: item.categoryId, holdingId: item.holdingId, note: item.note, createdAt: new Date().toISOString() }] }))
         notify(`${name} logged`)
       }}>Log it</button>
     </li>

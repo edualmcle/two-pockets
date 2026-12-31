@@ -22,6 +22,8 @@ export interface Entry {
   holdingId?: string
   note?: string
   createdAt: string
+  /** When this record last changed, for merging devices. */
+  u?: string
 }
 
 export interface Category {
@@ -31,9 +33,10 @@ export interface Category {
   kind: 'expense' | 'income'
   /** Happens once in a while (tuition, permits): left out of monthly averages. */
   oneOff?: boolean
+  u?: string
 }
 
-export interface Cycle { id: string; name: string; start: string; end: string }
+export interface Cycle { id: string; name: string; start: string; end: string; u?: string }
 
 export interface Recurring {
   id: string
@@ -47,6 +50,7 @@ export interface Recurring {
   day: number
   everyMonths: number
   next: string
+  u?: string
 }
 
 export interface Holding {
@@ -55,6 +59,7 @@ export interface Holding {
   /** Put in before the app was used, so it never touched a tracked balance. */
   prior?: number
   values: { date: string; at: string; value: number }[]
+  u?: string
 }
 
 export interface Plan {
@@ -76,6 +81,7 @@ export interface Data {
   holdings: Holding[]
   plan: Plan
   sample?: boolean
+  touched?: { settings?: string; plan?: string }
 }
 
 export interface Range { start: string; end: string }

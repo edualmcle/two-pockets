@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Data } from './types'
-import { setData, useData, useSaveFailed, validate } from './store'
+import { eraseDevice, onMac, setData, useData, useSaveFailed, useSync, validate } from './store'
+import { ConnectForm, SyncLine } from './Sync'
 import { emptyData } from './defaults'
 import { sampleData } from './sample'
 import { Icon } from './ui'
@@ -28,6 +29,7 @@ export const readBackup = async (file: File) => validate(JSON.parse(await file.t
 export const App = () => {
   const data = useData()
   const saveFailed = useSaveFailed()
+  const sync = useSync()
   const [tab, setTab] = useState<Tab>(readHash)
   const [seed, setSeed] = useState<EntrySeed | null>(null)
   const [reporting, setReporting] = useState(false)
@@ -52,12 +54,14 @@ export const App = () => {
         <a className="brand" href="#home"><img src={import.meta.env.BASE_URL + 'icon.svg'} alt="" width="30" height="30" />Two Pockets</a>
         <button className="primary add-wide" onClick={() => setSeed({ pocket: 'study' })}><Icon name="plus" size={18} />Add entry</button>
         <nav aria-label="Main">{nav}</nav>
+        <div className="aside-foot"><SyncLine /></div>
         <a className="settings-link" href="#settings" aria-current={tab === 'settings' ? 'page' : undefined}><Icon name="gear" /><span>Settings</span></a>
       </aside>
       <main>
         <div className="topbar"><a className="brand" href="#home"><img src={import.meta.env.BASE_URL + 'icon.svg'} alt="" width="26" height="26" />Two Pockets</a><a className="icon-button" href="#settings" aria-label="Settings"><Icon name="gear" /></a></div>
-        {saveFailed && <div className="banner bad" role="alert">Your browser refused to save the last change. Download a backup in Settings before closing this page.</div>}
-        {data.sample && <div className="banner"><span>You are looking at made-up sample data.</span><button onClick={() => { setData(null); go('home') }}>Clear it and start</button></div>}
+        {saveFailed && <div className="banner bad" role="alert">{onMac() ? 'The last change is not saved yet, because Two Pockets is not running on this Mac. Open the app again and keep this page open.' : 'Your browser refused to save the last change. Download a backup in Settings before closing this page.'}</div>}
+        {sync.state === 'error' && tab !== 'settings' && <div className="banner bad" role="alert"><span>{sync.message}</span><button onClick={() => go('settings')}>Open settings</button></div>}
+        {data.sample && <div className="banner"><span>You are looking at made-up sample data.</span><button onClick={() => { eraseDevice(); go('home') }}>Clear it and start</button></div>}
         {tab === 'home' && <Home {...props} />}
         {tab === 'activity' && <Activity {...props} />}
         {tab === 'insights' && <Insights {...props} />}
@@ -76,22 +80,26 @@ export const App = () => {
 
 const Welcome = () => {
   const [error, setError] = useState('')
+  const [connecting, setConnecting] = useState(false)
+  const sync = useSync()
   return (
     <main className="welcome">
       <img src={import.meta.env.BASE_URL + 'icon.svg'} alt="" width="72" height="72" />
       <h1>Two Pockets</h1>
       <p>Keep the money your family sends for your studies apart from your own. See how long each lasts, and send home a clear report.</p>
-      <div className="stack">
+      {sync.state !== 'off' && <SyncLine />}
+      {connecting ? <><ConnectForm /><button onClick={() => setConnecting(false)}>Back</button></> : <div className="stack">
         <button className="primary" onClick={() => setData(emptyData())}>Start fresh</button>
+        {!onMac() && <button onClick={() => setConnecting(true)}>Sync with my other devices</button>}
         <label className="button">Load a backup file<input type="file" accept=".json,application/json" className="visually-hidden" onChange={async (e) => {
           const f = e.target.files?.[0]
           if (!f) return
           try { setData(await readBackup(f)) } catch (x) { setError(x instanceof SyntaxError ? 'This file is not a Two Pockets backup.' : (x as Error).message) }
         }} /></label>
         <button onClick={() => setData(sampleData())}>Look around with sample data</button>
-      </div>
+      </div>}
       <p className="error" role="alert">{error}</p>
-      <small>No account. What you enter is stored only in this browser.</small>
+      <small>No account. {onMac() ? 'What you enter is stored in a file on this Mac.' : 'What you enter is stored only in this browser, unless you turn on syncing.'}</small>
     </main>
   )
 }
